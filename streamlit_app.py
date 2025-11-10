@@ -19,15 +19,37 @@ GOOGLE_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSf-IidEZS1v2anXBztjZ
 # 절대 코드에 직접 하드코딩하지 마세요!
 
 # Streamlit Secrets에서 API 키 가져오기 (Streamlit Cloud에서 사용)
+secrets_api_key = ""
+secrets_endpoint = ""
+secrets_type = "openai"
+
 try:
-    # Streamlit Secrets는 st.secrets로 접근
-    secrets_api_key = st.secrets.get("OPENAI_API_KEY", "") or st.secrets.get("ANTHROPIC_API_KEY", "") or st.secrets.get("CUSTOM_API_KEY", "")
-    secrets_endpoint = st.secrets.get("API_ENDPOINT", "")
-    secrets_type = st.secrets.get("API_TYPE", "openai")
-except:
-    secrets_api_key = ""
-    secrets_endpoint = ""
-    secrets_type = "openai"
+    # Streamlit Secrets 접근 (여러 방법 시도)
+    if hasattr(st, 'secrets'):
+        # 방법 1: dict처럼 접근
+        try:
+            secrets_api_key = st.secrets.get("OPENAI_API_KEY", "") or st.secrets.get("ANTHROPIC_API_KEY", "") or st.secrets.get("CUSTOM_API_KEY", "")
+            secrets_endpoint = st.secrets.get("API_ENDPOINT", "")
+            secrets_type = st.secrets.get("API_TYPE", "openai")
+        except:
+            # 방법 2: 직접 접근
+            try:
+                if "OPENAI_API_KEY" in st.secrets:
+                    secrets_api_key = st.secrets["OPENAI_API_KEY"]
+                elif "ANTHROPIC_API_KEY" in st.secrets:
+                    secrets_api_key = st.secrets["ANTHROPIC_API_KEY"]
+                elif "CUSTOM_API_KEY" in st.secrets:
+                    secrets_api_key = st.secrets["CUSTOM_API_KEY"]
+                
+                if "API_ENDPOINT" in st.secrets:
+                    secrets_endpoint = st.secrets["API_ENDPOINT"]
+                if "API_TYPE" in st.secrets:
+                    secrets_type = st.secrets["API_TYPE"]
+            except:
+                pass
+except Exception as e:
+    # Secrets가 없거나 접근할 수 없는 경우 (로컬 개발 환경)
+    pass
 
 # 환경 변수에서 API 키 가져오기 (로컬 개발 시 사용)
 DEFAULT_API_KEY = (
@@ -42,12 +64,22 @@ DEFAULT_API_TYPE = secrets_type or os.getenv("API_TYPE", "openai")
 # 세션 상태 초기화
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "api_key" not in st.session_state:
-    st.session_state.api_key = DEFAULT_API_KEY  # 환경 변수에서 가져온 값으로 초기화
-if "api_endpoint" not in st.session_state:
+
+# API 키는 항상 DEFAULT_API_KEY로 설정 (Secrets/환경 변수가 있으면 자동 사용)
+# 사용자가 수동으로 변경하지 않는 한 항상 최신 값 유지
+if DEFAULT_API_KEY:
+    # Secrets나 환경 변수에서 API 키가 있으면 항상 사용
+    st.session_state.api_key = DEFAULT_API_KEY
     st.session_state.api_endpoint = DEFAULT_API_ENDPOINT
-if "api_type" not in st.session_state:
     st.session_state.api_type = DEFAULT_API_TYPE
+else:
+    # API 키가 없으면 세션 상태 초기화 (사용자가 수동 입력 가능)
+    if "api_key" not in st.session_state:
+        st.session_state.api_key = ""
+    if "api_endpoint" not in st.session_state:
+        st.session_state.api_endpoint = ""
+    if "api_type" not in st.session_state:
+        st.session_state.api_type = "openai"
 
 # API 호출 함수
 def call_chat_api(user_message: str, conversation_history: List[Dict], api_key: str, api_endpoint: str, api_type: str) -> str:
@@ -197,7 +229,9 @@ with st.sidebar:
     st.markdown("---")
     
     # Streamlit Secrets나 환경 변수에서 API 키가 자동으로 설정되어 있는지 확인
+    # session_state.api_key도 확인 (사용자가 수동으로 변경했을 수 있음)
     has_auto_api_key = bool(DEFAULT_API_KEY)
+    current_api_key = st.session_state.api_key or DEFAULT_API_KEY
     
     if has_auto_api_key:
         # 자동으로 API 키가 설정된 경우 (Streamlit Cloud Secrets 또는 환경 변수)
@@ -214,8 +248,14 @@ with st.sidebar:
         )
         st.session_state.api_type = api_type
         
-        # API 키는 자동으로 설정된 값 사용
-        st.session_state.api_key = DEFAULT_API_KEY
+        # API 키는 자동으로 설정된 값 사용 (항상 최신 값으로 업데이트)
+        # 사용자가 수동으로 변경한 경우가 아니면 DEFAULT_API_KEY 사용
+        if not st.session_state.api_key or st.session_state.api_key == "":
+            st.session_state.api_key = DEFAULT_API_KEY
+        # DEFAULT_API_KEY가 변경되었으면 업데이트 (Secrets가 나중에 설정된 경우)
+        elif DEFAULT_API_KEY and st.session_state.api_key != DEFAULT_API_KEY:
+            # 사용자가 수동으로 입력한 키가 아니면 업데이트
+            st.session_state.api_key = DEFAULT_API_KEY
         
         if api_type == "custom":
             st.markdown("---")
